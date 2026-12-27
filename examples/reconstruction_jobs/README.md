@@ -103,9 +103,9 @@ as reading the comments inside the files to be run.
   `evaluations_*.fflow` we have, as well as `degrees.fflow`, must be
   copied on the machine where the reconstruction is attempted.  This
   is done in the file `reconstruct.py`.  In this example, the
-  reconstruction will fail at this stage, an return
-  `fflow.MISSING_PRIMES`, indicating that additional primes are needed
-  for the reconstruction.
+  reconstruction will fail at this stage with a `fflow.MissingPrimes`
+  error, indicating that additional primes are needed for the
+  reconstruction.
 
 - We need to add more evaluation points.  Since one prime was not
   enough, we will now assume two primes are needed.  The list of

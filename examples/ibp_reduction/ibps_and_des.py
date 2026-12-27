@@ -121,9 +121,6 @@ SetOutputNode(graph,unique)
 
 print("Reconstruct analytic result")
 rec = ReconstructFunction(graph,dbginfo=1)
-if not type(rec) is RatFunList:
-    print("Reconstruction failed with status: {}".format(repr(rec)))
-    exit(1)
 
 
 # There are many different ways to save the result.  The most portable

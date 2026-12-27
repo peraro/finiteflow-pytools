@@ -269,8 +269,6 @@ class CAS:
                                               dbginfo=dbginfo,
                                               polymethod=polymethod,
                                               n_threads=n_threads)
-                if not type(rec) is _ff.RatFunList:
-                    return rec
                 rec = self.FromRatFunList(parameters, rec)
             else:
                 rec = _ff.ReconstructNumeric(g,
@@ -278,8 +276,6 @@ class CAS:
                                              max_primes=max_primes,
                                              dbginfo=dbginfo,
                                              n_threads=n_threads)
-                if not type(rec) is list:
-                    return rec
                 rec = self.FromRatNumList(rec)
 
             return self.LSolveDict(g,ls,variables,rec)
@@ -362,8 +358,6 @@ class CAS:
                                               dbginfo=dbginfo,
                                               polymethod=polymethod,
                                               n_threads=n_threads)
-                if not type(rec) is _ff.RatFunList:
-                    return rec
                 rec = self.FromRatFunList(parameters, rec)
             else:
                 rec = _ff.ReconstructNumeric(g,
@@ -371,8 +365,6 @@ class CAS:
                                              max_primes=max_primes,
                                              dbginfo=dbginfo,
                                              n_threads=n_threads)
-                if not type(rec) is list:
-                    return rec
                 rec = self.FromRatNumList(rec)
 
             return self.LSolveDict(g,ls,variables,rec)
