@@ -143,36 +143,53 @@ def FromCoefficientRules(polyrules,variables):
 
 
 def LCoefficientList(expr, varset):
-    Integer = _s.Integer
+    Add = _s.Add
+    Mul = _s.Mul
+    Pow = _s.Pow
+
     if not type(varset) is set:
         raise TypeError("Variables must be passed as a set")
     if expr.is_Equality:
         if len(expr.args) != 2:
             raise ValueError("Equalities must have 2 arguments")
-        exprl = zip(expr.args,(Integer(-1),Integer(1)))
+        exprl = zip(expr.args, (True, False))
     else:
-        exprl = ((expr,Integer(1)),)
-    crules = _defdict(lambda : Integer(0))
-    constterm = Integer(0)
-    for (arg,pref) in exprl:
-        for term,cc in arg.as_coefficients_dict().items():
-            if not cc == 0:
-                termdict = term.as_powers_dict()
-                thisvar = None
-                rulecc = cc
-                for b,e in termdict.items():
-                    if b in varset:
-                        if e==1 and thisvar is None:
-                            thisvar = b
-                        else:
-                            raise ValueError("Input not linear in the variables")
+        exprl = ((expr, False),)
+
+    crules = _defdict(list)
+    constterm = list()
+
+    for (arg, neg) in exprl:
+
+        if type(arg) is Add:
+            terms = arg.args
+        else:
+            terms = (arg,)
+
+        for term in terms:
+            thisvar = None
+            if type(term) is Mul:
+                facts = term.args
+            else:
+                facts = (term,)
+
+            for fact in facts:
+                if fact in varset:
+                    if thisvar is None:
+                        thisvar = fact
                     else:
-                        rulecc *= b**e
-                if thisvar is None:
-                    constterm += pref*rulecc
-                else:
-                    crules[thisvar] += pref*rulecc
-    return (dict(crules),constterm)
+                        raise ValueError("Input not linear in the variables")
+                elif type(fact) is Pow and fact.base in varset:
+                    raise ValueError("Input not linear in the variables")
+
+            if thisvar is None:
+                constterm.append(-term if neg else term)
+            else:
+                crules[thisvar].append(-term/thisvar if neg else term/thisvar)
+
+    return (dict((v, Add(*coeffs) if len(coeffs) > 1 else coeffs[0])
+                 for v, coeffs in crules.items()),
+            Add(*constterm))
 
 
 def Together(expr):
