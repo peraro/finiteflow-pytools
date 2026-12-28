@@ -104,7 +104,12 @@ class CAS:
         Mul = self.Mul
         Add = self.Add
         Rational = self.Rational
-        return Add(*(Mul(Rational(cc),*(v**e for v,e in zip(variables,exps))) \
+        # caching powers of variables for performance
+        vpows = tuple(
+            dict((e, z**e) for e in set(exponents))
+            for z, exponents in zip(variables, zip(*(t[1] for t in polydata)))
+        )
+        return Add(*(Mul(Rational(cc),*(v[e] for v,e in zip(vpows,exps) if e)) \
                      for cc,exps in polydata))
 
     def _RatFun2Sym(self, variables, num, den):

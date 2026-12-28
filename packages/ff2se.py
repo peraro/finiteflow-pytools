@@ -12,35 +12,137 @@ import symengine as _s
 from collections import defaultdict as _defdict
 import ff2cas as _ff2cas
 import _ff2symse_common
-from fractions import Fraction as _Fraction
 
 
 # Utilities
 
-def CoefficientRules(poly,variables,varset=None):
-    Integer = _s.Integer
-    if varset is None:
-        varset = set(variables)
-    p = _s.sympify(poly).expand().as_coefficients_dict()
-    crules = _defdict(lambda : Integer(0))
-    for term,cc in p.items():
-        if not cc == 0:
-            termdict = term.as_powers_dict()
-            rulecc = cc
-            for b,e in termdict.items():
-                if b not in varset:
-                    rulecc *= b**e
-            ruleterm = tuple(termdict[v] for v in variables)
-            crules[ruleterm] += rulecc
-    return dict(crules)
+class GenPolyRules:
+    '''Class used to generate CoefficientRules for many polynomials
+    depending on the same set of variables.  It makes things more
+    efficient by caching some common data.
+
+    '''
+
+    def __init__(self, variables, cache=True, analytic_exponents=False):
+        self._varpos = dict((v, i) for i, v in enumerate(variables))
+        self._pows = dict()  # {z^a: (position of z as in _varpos, a)}
+        self._mons = dict()  # {monomial: (exponents, extra_factors)}
+        self._zeroes = list(0 for v in variables)
+        self._cache = cache
+        self._analytic_exponents = analytic_exponents
+
+    def coefficient_rules(self, poly):
+        Integer = _s.Integer
+        Add = _s.Add
+        Mul = _s.Mul
+        Pow = _s.Pow
+        varpos = self._varpos
+        pows = self._pows
+        mons = self._mons
+        zeroes = self._zeroes
+        cache = self._cache
+        analytic_exponents = self._analytic_exponents
+
+        one = Integer(1)
+
+        p = _s.sympify(poly).expand()
+        if type(p) is Add:
+            p = p.as_coefficients_dict()
+            # note: .as_coefficients_dict() includes the constant term
+            # even if the coefficient is zero
+            if p[one] == 0:
+                del p[one]
+        else:
+            p = {p: one}
+
+        crules = _defdict(list)
+
+        for term, cc in p.items():
+            mon = mons.get(term)
+
+            if mon is None:
+                exponents = list(zeroes)
+                extra_facts = list()
+                factors = term.args if type(term) is Mul else (term,)
+
+                for fact in factors:
+                    pos_and_exp = pows.get(fact)
+
+                    if pos_and_exp is None:
+                        if type(fact) is Pow:
+                            this_varpos = varpos.get(fact.base)
+                        else:
+                            this_varpos = varpos.get(fact)
+
+                        if this_varpos is not None:
+
+                            if type(fact) is not Pow:
+                                exp = exponents[this_varpos] = 1
+                            else:
+                                exp = fact.exp
+                                if exp.is_Integer:
+                                    exp = int(exp)
+                                elif analytic_exponents:
+                                    exp = exp.expand()
+                                    if exp.is_Integer:
+                                        exp = int(exp)
+                                else:
+                                    raise ValueError("Non-integer exponents")
+                                exponents[this_varpos] = exp
+
+                            pows[fact] = (this_varpos, exp)
+
+                        else:
+                            # no variable found
+                            extra_facts.append(fact)
+
+                    else:
+                        exponents[pos_and_exp[0]] = pos_and_exp[1]
+
+                exponents = tuple(exponents)
+                if cache:
+                    mons[term] = (exponents, extra_facts)
+
+            else:
+                exponents, extra_facts = mon
+
+            if extra_facts:
+                cc = Mul(cc, *extra_facts)
+            crules[exponents].append(cc)
+
+        return dict((exp, Add(*ccs) if len(ccs) > 1 else ccs[0])
+                    for exp, ccs in crules.items())
+
+    def _to_poly_data(self, poly, applyfun):
+        return list((str(applyfun(c)), e) for e, c in
+                    self.coefficient_rules(poly).items())
+
+    def _to_fun_data(self, fun, applyfun):
+        # num, den = fun.as_numer_denom()
+        num, den = FastNumerDenom(fun)
+        return (self._to_poly_data(num, applyfun),
+                self._to_poly_data(den, applyfun))
+
+
+def CoefficientRules(poly, variables, analytic_exponents=False):
+    gen = GenPolyRules(variables, cache=False,
+                       analytic_exponents=analytic_exponents)
+    return gen.coefficient_rules(poly)
+
 
 def FromCoefficientRules(polyrules,variables):
     Mul = _s.Mul
     Add = _s.Add
-    return Add(*(cc * Mul(*(v**e for v,e in zip(variables,exps))) \
+    # caching powers of variables for performance
+    vpows = tuple(
+        dict((e, z**e) for e in set(exponents))
+        for z, exponents in zip(variables, zip(*polyrules))
+    )
+    return Add(*(cc * Mul(*(v[e] for v,e in zip(vpows,exps) if e)) \
                  for exps,cc in polyrules.items()))
 
-def LCoefficientList(expr,varset):
+
+def LCoefficientList(expr, varset):
     Integer = _s.Integer
     if not type(varset) is set:
         raise TypeError("Variables must be passed as a set")
@@ -73,10 +175,6 @@ def LCoefficientList(expr,varset):
     return (dict(crules),constterm)
 
 
-def _ToPolyData(variables,poly,varset,applyfun):
-    return list((str(applyfun(c)),e) for e,c in \
-                CoefficientRules(poly,variables,varset=varset).items())
-
 def Together(expr):
     '''Put expression under common denominator.'''
     return _ff2symse_common.Together(_s,expr)
@@ -85,12 +183,6 @@ def FastNumerDenom(expr):
     '''Return numerator and denominator, assuming the input is a
     product of polynomials raised to integer powers.'''
     return _ff2symse_common.FastNumerDenom(_s,expr)
-
-def _ToFunData(variables,fun,varset,applyfun):
-    #num,den = fun.as_numer_denom()
-    num,den = FastNumerDenom(fun)
-    return (_ToPolyData(variables,num,varset,applyfun),
-            _ToPolyData(variables,den,varset,applyfun))
 
 
 # Implementation of CAS object
@@ -102,8 +194,10 @@ class _CAS(_ff2cas.CAS):
         self.Mul = _s.Mul
 
     def Rational(self,numstr):
-        rat = _Fraction(numstr)
-        return _s.Rational(rat.numerator, rat.denominator)
+        if '/' in numstr:
+            n, d = numstr.split('/')
+            return _s.Rational(n, d)
+        return _s.Integer(numstr)
 
     def LCoefficientLists(self,variables,eqs):
         varset = set(variables)
@@ -111,10 +205,10 @@ class _CAS(_ff2cas.CAS):
             a,b = LCoefficientList(eq, varset)
             yield (a,-b)
 
-    def ToRatFunListData(self,variables,functions,applyfun=_ff2cas.identity):
-        varset = set(variables)
-        return list(_ToFunData(variables,fun,varset,applyfun) \
-                    for fun in functions)
+    def ToRatFunListData(self, variables, functions,
+                         applyfun=_ff2cas.identity):
+        gen = GenPolyRules(variables)
+        return list(gen._to_fun_data(fun, applyfun) for fun in functions)
 
     def VariablesIn(self,expr):
         return expr.free_symbols
